@@ -96,7 +96,9 @@ async def run_migrations():
 
 async def seed_admin():
     email = os.environ.get("ADMIN_EMAIL", "admin@nakshatraveda.in").lower()
-    pw = os.environ["ADMIN_PASSWORD"]
+    pw = os.environ.get("ADMIN_PASSWORD")
+    if not pw:
+        return
     existing = await db.users.find_one({"email": email})
     if not existing:
         await db.users.insert_one({"_id": new_id(), "email": email, "name": "Platform Admin", "role": "admin", "status": "active",
