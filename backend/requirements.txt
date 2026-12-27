@@ -11,3 +11,4 @@ bcrypt
 httpx
 requests
 pillow
+puthon-multipart
