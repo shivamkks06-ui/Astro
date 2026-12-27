@@ -13,3 +13,7 @@ requests
 pillow
 python-multipart
 timezonefinder
+
+fpdf
+razorpay
+skyfield
