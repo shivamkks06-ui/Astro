@@ -12,7 +12,27 @@ from starlette.concurrency import run_in_threadpool
 from timezonefinder import TimezoneFinder
 from zoneinfo import ZoneInfo, available_timezones
 
-from emergentintegrations.llm.chat import LlmChat, UserMessage, TextDelta, StreamDone
+try:
+    from emergentintegrations.llm.chat import LlmChat, UserMessage, TextDelta, StreamDone
+except ImportError:
+    class TextDelta:
+        def __init__(self, text: str = ''):
+            self.text = text
+    class StreamDone:
+        pass
+    class UserMessage:
+        def __init__(self, content: str = '', role: str = 'user', **kwargs):
+            self.content = content
+            self.role = role
+    class LlmChat:
+        def __init__(self, *args, **kwargs):
+            pass
+        async def send_message(self, *args, **kwargs):
+            return 'AI service is temporarily running in offline/fallback mode.'
+        async def stream_message(self, *args, **kwargs):
+            yield TextDelta('AI service is temporarily running in offline/fallback mode.')
+            yield StreamDone()
+
 
 import astro_calc
 import astro_extras
