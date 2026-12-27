@@ -12,3 +12,4 @@ httpx
 requests
 pillow
 python-multipart
+timezonefinder
