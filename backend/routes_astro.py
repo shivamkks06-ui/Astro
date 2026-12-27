@@ -1,4 +1,4 @@
-import json
+﻿import json
 import os
 import re
 import unicodedata
@@ -13,7 +13,13 @@ from timezonefinder import TimezoneFinder
 from zoneinfo import ZoneInfo, available_timezones
 
 try:
+    try:
     from emergentintegrations.llm.chat import LlmChat, UserMessage, TextDelta, StreamDone
+except ImportError:
+    LlmChat = None
+    UserMessage = None
+    TextDelta = None
+    StreamDone = None
 except ImportError:
     class TextDelta:
         def __init__(self, text: str = ''):
@@ -95,7 +101,7 @@ async def places(request: Request, q: str = Query(..., min_length=2, max_length=
         if tz:
             items.append({"label": row.get("display_name", "")[:160], "name": row.get("name") or q, "region": "", "country": "",
                           "lat": lat, "lon": lon, "tz": tz, "source": "openstreetmap"})
-    return {"items": items, "source": "openstreetmap", "attribution": "© OpenStreetMap contributors"}
+    return {"items": items, "source": "openstreetmap", "attribution": "Â© OpenStreetMap contributors"}
 
 
 class BirthIn(BaseModel):
