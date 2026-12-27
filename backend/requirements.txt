@@ -11,4 +11,4 @@ bcrypt
 httpx
 requests
 pillow
-puthon-multipart
+puthon-multipart==0.0.12
