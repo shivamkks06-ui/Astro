@@ -1,4 +1,4 @@
-from datetime import timedelta
+﻿from datetime import timedelta
 import hashlib
 import os
 import re
@@ -158,24 +158,62 @@ class GoogleIn(BaseModel):
     password: Optional[str] = Field(None, max_length=128)
 
 
-def _google_claims(token):
+def _allowed_google_audiences() -> set:
+    raw = os.environ.get("GOOGLE_ALLOWED_CLIENT_IDS") or os.environ.get("GOOGLE_WEB_CLIENT_ID") or ""
+    return {x.strip() for x in raw.split(",") if x.strip()}
+
+
+def _verify_firebase_id_token(token: str):
+    try:
+        import firebase_admin
+        from firebase_admin import auth as fb_auth
+        if not firebase_admin._apps:
+            project_id = (os.environ.get("FIREBASE_PROJECT_ID") or "").strip()
+            options = {"projectId": project_id} if project_id else None
+            firebase_admin.initialize_app(options=options)
+        decoded = fb_auth.verify_id_token(token, check_revoked=True)
+        if not decoded.get("email") or not decoded.get("uid"):
+            return None
+        if decoded.get("email_verified") is False:
+            return None
+        return {
+            "email": decoded["email"],
+            "sub": decoded["uid"],
+            "name": decoded.get("name"),
+            "auth_provider": "firebase",
+        }
+    except Exception as exc:
+        logger.debug("Firebase token check skipped/failed: %s", exc)
+        return None
+
+
+def _google_claims(token: str):
     from google.oauth2 import id_token as gid
     from google.auth.transport import requests as greq
-    cid = (os.environ.get("GOOGLE_WEB_CLIENT_ID") or "").strip()
-    if not cid:
+
+    audiences = _allowed_google_audiences()
+    last_exc = None
+
+    for aud in audiences:
+        try:
+            c = gid.verify_oauth2_token(token, greq.Request(), aud)
+            if c.get("iss") in ("accounts.google.com", "https://accounts.google.com") and c.get("email_verified"):
+                if c.get("email") and c.get("sub"):
+                    c["auth_provider"] = "google_oidc"
+                    return c
+        except Exception as exc:
+            last_exc = exc
+
+    fb_claims = _verify_firebase_id_token(token)
+    if fb_claims:
+        return fb_claims
+
+    if not audiences and not fb_claims:
         raise HTTPException(503, "Google sign-in is not set up yet")
-    try:
-        c = gid.verify_oauth2_token(token, greq.Request(), cid)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.warning("Google token verification failed: %s", exc)
-        raise HTTPException(401, "Google sign-in failed. Please try again.")
-    if c.get("iss") not in ("accounts.google.com", "https://accounts.google.com") or not c.get("email_verified"):
-        raise HTTPException(401, "Google account email is not verified")
-    if not c.get("email") or not c.get("sub"):
-        raise HTTPException(401, "Google account missing email or subject")
-    return c
+
+    logger.warning("Token verification failed: %s", last_exc)
+    raise HTTPException(401, "Google sign-in failed. Please try again.")
+
 
 
 @router.post("/google")
@@ -253,3 +291,4 @@ async def logout(response: Response):
 @router.get("/me")
 async def me(user=Depends(current_user)):
     return out(user)
+
