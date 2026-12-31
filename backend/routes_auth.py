@@ -161,15 +161,20 @@ class GoogleIn(BaseModel):
 def _google_claims(token):
     from google.oauth2 import id_token as gid
     from google.auth.transport import requests as greq
-    cid = os.environ.get("GOOGLE_WEB_CLIENT_ID")
+    cid = (os.environ.get("GOOGLE_WEB_CLIENT_ID") or "").strip()
     if not cid:
         raise HTTPException(503, "Google sign-in is not set up yet")
     try:
         c = gid.verify_oauth2_token(token, greq.Request(), cid)
-    except ValueError:
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Google token verification failed: %s", exc)
         raise HTTPException(401, "Google sign-in failed. Please try again.")
     if c.get("iss") not in ("accounts.google.com", "https://accounts.google.com") or not c.get("email_verified"):
         raise HTTPException(401, "Google account email is not verified")
+    if not c.get("email") or not c.get("sub"):
+        raise HTTPException(401, "Google account missing email or subject")
     return c
 
 
@@ -177,7 +182,13 @@ def _google_claims(token):
 async def google_login(body: GoogleIn, request: Request, response: Response):
     await rate_limit(f"google:{client_ip(request)}", 20, 900)
     from starlette.concurrency import run_in_threadpool
-    c = await run_in_threadpool(_google_claims, body.id_token)
+    try:
+        c = await run_in_threadpool(_google_claims, body.id_token)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("google_login threadpool error")
+        raise HTTPException(401, "Google sign-in failed. Please try again.")
     email, sub = c["email"].lower(), c["sub"]
     user = await db.users.find_one({"google_sub": sub}) or await db.users.find_one({"email": email})
     if user and user.get("google_sub") not in (None, sub):
