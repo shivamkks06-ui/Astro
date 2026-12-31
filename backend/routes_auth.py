@@ -1,4 +1,4 @@
-﻿from datetime import timedelta
+from datetime import timedelta
 import hashlib
 import os
 import re
@@ -45,7 +45,8 @@ class ResetIn(BaseModel):
 
 def _reset_base(request: Request) -> str:
     origin = (request.headers.get("origin") or "").rstrip("/")
-    allowed = {o.strip().rstrip("/") for o in os.environ["CORS_ORIGINS"].split(",")}
+    raw_origins = os.environ.get("CORS_ORIGINS", "https://localhost,capacitor://localhost,http://localhost,http://localhost:3000")
+    allowed = {o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip()}
     if origin.startswith("https://") and "localhost" not in origin and origin in allowed:
         return origin
     return os.environ["FRONTEND_URL"].rstrip("/")
