@@ -279,7 +279,7 @@ async def chat_send(kid: str, m: ChatIn, user=Depends(current_user)):
     except Exception as exc:
         logger.exception("astro ai chat failed")
         await db.astro_ai_usage.update_one({"_id": key}, {"$inc": {"n": -1}})
-        raise HTTPException(502, f"Astro AI failed: {type(exc).__name__}: {str(exc)[:220]}")
+        raise HTTPException(502, "Astro AI could not answer right now. Your question was not counted.")
     t0 = now()
     await db.kundli_chats.insert_many([{"kundli_id": kid, "user_id": user["_id"], "role": "user", "text": m.text, "at": t0},
                                        {"kundli_id": kid, "user_id": user["_id"], "role": "ai", "text": text, "at": now()}])
@@ -400,33 +400,45 @@ async def _call_gemini(system: str, prompt: str, max_tokens: int = 350, json_mod
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set")
 
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    primary = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    models = []
+    for m in [primary, "gemini-2.0-flash", "gemini-1.5-flash"]:
+        if m and m not in models:
+            models.append(m)
 
     gen_cfg = {"maxOutputTokens": max_tokens, "temperature": 0.4}
     if json_mode:
         gen_cfg["responseMimeType"] = "application/json"
 
+    last_exc = None
     async with httpx.AsyncClient(timeout=40.0) as client:
-        r = await client.post(
-            url,
-            params={"key": api_key},
-            json={
-                "system_instruction": {"parts": [{"text": system}]},
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": gen_cfg,
-            },
-        )
-        if r.status_code >= 400:
-            logger.error("Gemini HTTP %s (%s): %s", r.status_code, model, r.text[:500])
-            r.raise_for_status()
-        data = r.json()
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            r = await client.post(
+                url,
+                params={"key": api_key},
+                json={
+                    "system_instruction": {"parts": [{"text": system}]},
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": gen_cfg,
+                },
+            )
+            if r.status_code == 404:
+                logger.warning("Gemini model 404 for %s, trying fallback", model)
+                last_exc = RuntimeError(f"404 for {model}")
+                continue
+            if r.status_code >= 400:
+                logger.error("Gemini HTTP %s (%s): %s", r.status_code, model, r.text[:300])
+                r.raise_for_status()
 
-    candidates = data.get("candidates") or []
-    if not candidates:
-        raise RuntimeError(f"Gemini returned no candidates: {str(data)[:300]}")
-    parts = (candidates[0].get("content") or {}).get("parts") or []
-    text = "".join(part.get("text", "") for part in parts).strip()
-    if not text:
-        raise RuntimeError(f"Gemini returned empty text: {str(candidates[0])[:300]}")
-    return text
+            data = r.json()
+            candidates = data.get("candidates") or []
+            if not candidates:
+                raise RuntimeError("Gemini returned no candidates")
+            parts = (candidates[0].get("content") or {}).get("parts") or []
+            text = "".join(part.get("text", "") for part in parts).strip()
+            if not text:
+                raise RuntimeError("Gemini returned empty text")
+            return text
+
+    raise last_exc or RuntimeError("All Gemini models failed")
