@@ -417,8 +417,16 @@ async def _call_gemini(system: str, prompt: str, max_tokens: int = 350, json_mod
                 "generationConfig": gen_cfg,
             },
         )
-        r.raise_for_status()
+        if r.status_code >= 400:
+            logger.error("Gemini HTTP %s (%s): %s", r.status_code, model, r.text[:500])
+            r.raise_for_status()
         data = r.json()
 
-    parts = data["candidates"][0]["content"]["parts"]
-    return "".join(p.get("text", "") for p in parts).strip()
+    candidates = data.get("candidates") or []
+    if not candidates:
+        raise RuntimeError(f"Gemini returned no candidates: {str(data)[:300]}")
+    parts = (candidates[0].get("content") or {}).get("parts") or []
+    text = "".join(part.get("text", "") for part in parts).strip()
+    if not text:
+        raise RuntimeError(f"Gemini returned empty text: {str(candidates[0])[:300]}")
+    return text
