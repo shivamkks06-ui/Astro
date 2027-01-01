@@ -272,13 +272,7 @@ async def chat_send(kid: str, m: ChatIn, user=Depends(current_user)):
         prompt = ("Calculated chart facts:\n" + json.dumps(_facts(c, r), default=str) + "\nEarlier conversation:\n" + (convo or "none") +
                   f"\nUser question: {m.text}\nAnswer in {lang}, 4-8 sentences, citing the specific placements or dasha you rely on. "
                   "If the question is not about this chart or astrology, politely decline. If time_unknown is true, avoid Lagna/house claims.")
-        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"astroai-{kid}-{new_id()}", system_message=AI_SYSTEM.replace("Plain English, warm", "Warm")).with_model("anthropic", "claude-sonnet-4-5-20250929")
-        text = ""
-        async for ev in chat.stream_message(UserMessage(text=prompt)):
-            if isinstance(ev, TextDelta):
-                text += ev.content
-            elif isinstance(ev, StreamDone):
-                break
+        text = (await _call_gemini(AI_SYSTEM.replace("Plain English, warm", "Warm, concise"), prompt, max_tokens=300)).strip()
         text = text.strip()[:3000]
         if not text:
             raise ValueError("empty")
@@ -309,13 +303,7 @@ async def ai_report(kid: str, user=Depends(current_user)):
                   "}. Each value is 5-7 sentences in this order: (1) the actual chart evidence from the facts, (2) the traditional reasoning, "
                   "(3) positive potential, (4) challenges and limits, (5) one or two practical recommendations. Be specific to these facts; avoid generic filler and repetition. "
                   "If time_unknown is true, avoid Lagna and house-based claims and say so.")
-        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"kundli-{kid}", system_message=AI_SYSTEM).with_model("anthropic", "claude-sonnet-4-5-20250929")
-        text = ""
-        async for ev in chat.stream_message(UserMessage(text=prompt)):
-            if isinstance(ev, TextDelta):
-                text += ev.content
-            elif isinstance(ev, StreamDone):
-                break
+        raw = await _call_gemini(AI_SYSTEM, prompt, max_tokens=1500, json_mode=True)
         data = json.loads(re.search(r"\{.*\}", text, re.S).group(0))
         out = {"sections": {k: str(data.get(k, ""))[:1500] for k in AI_KEYS}, "model": "claude-sonnet-4-5", "created_at": now()}
         await db.kundlis.update_one({"_id": kid}, {"$set": {"ai_report": out}})
@@ -345,13 +333,7 @@ def _hi_strings(rep, ai):
 
 
 async def _hi_batch(kid, i, chunk):
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"hi-{kid}-{i}", system_message=HI_SYSTEM).with_model("anthropic", "claude-sonnet-4-5-20250929")
-    text = ""
-    async for ev in chat.stream_message(UserMessage(text="Translate each string. Return a JSON array of the same length and order only.\n" + json.dumps(chunk, ensure_ascii=False))):
-        if isinstance(ev, TextDelta):
-            text += ev.content
-        elif isinstance(ev, StreamDone):
-            break
+    raw = await _call_gemini(HI_SYSTEM, prompt, max_tokens=1500, json_mode=True)
     arr = json.loads(re.search(r"\[.*\]", text, re.S).group(0))
     return [[a, str(b)] for a, b in zip(chunk, arr) if b] if len(arr) == len(chunk) else []
 
