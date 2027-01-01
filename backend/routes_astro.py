@@ -276,10 +276,10 @@ async def chat_send(kid: str, m: ChatIn, user=Depends(current_user)):
         text = text.strip()[:3000]
         if not text:
             raise ValueError("empty")
-    except Exception:
+    except Exception as exc:
         logger.exception("astro ai chat failed")
         await db.astro_ai_usage.update_one({"_id": key}, {"$inc": {"n": -1}})
-        raise HTTPException(502, "Astro AI could not answer right now. Your question was not counted.")
+        raise HTTPException(502, f"Astro AI failed: {type(exc).__name__}: {str(exc)[:220]}")
     t0 = now()
     await db.kundli_chats.insert_many([{"kundli_id": kid, "user_id": user["_id"], "role": "user", "text": m.text, "at": t0},
                                        {"kundli_id": kid, "user_id": user["_id"], "role": "ai", "text": text, "at": now()}])
