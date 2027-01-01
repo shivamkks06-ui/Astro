@@ -402,7 +402,7 @@ async def _call_gemini(system: str, prompt: str, max_tokens: int = 350, json_mod
 
     primary = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip()
     models = []
-    for m in [primary, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.6-flash"]:
+    for m in [primary, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"]:
         if m and m not in models:
             models.append(m)
 
@@ -411,34 +411,40 @@ async def _call_gemini(system: str, prompt: str, max_tokens: int = 350, json_mod
         gen_cfg["responseMimeType"] = "application/json"
 
     last_exc = None
-    async with httpx.AsyncClient(timeout=40.0) as client:
+    async with httpx.AsyncClient(timeout=35.0) as client:
         for model in models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            r = await client.post(
-                url,
-                params={"key": api_key},
-                json={
-                    "system_instruction": {"parts": [{"text": system}]},
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": gen_cfg,
-                },
-            )
-            if r.status_code == 404:
-                logger.warning("Gemini model 404 for %s, trying fallback", model)
-                last_exc = RuntimeError(f"404 for {model}")
-                continue
-            if r.status_code >= 400:
-                logger.error("Gemini HTTP %s (%s): %s", r.status_code, model, r.text[:300])
-                r.raise_for_status()
+            for attempt in range(2):
+                r = await client.post(
+                    url,
+                    params={"key": api_key},
+                    json={
+                        "system_instruction": {"parts": [{"text": system}]},
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": gen_cfg,
+                    },
+                )
+                if r.status_code == 429:
+                    logger.warning("Gemini 429 on %s (attempt %s)", model, attempt + 1)
+                    last_exc = RuntimeError(f"429 rate limit on {model}")
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
+                if r.status_code == 404:
+                    logger.warning("Gemini 404 on %s, trying next model", model)
+                    last_exc = RuntimeError(f"404 on {model}")
+                    break
+                if r.status_code >= 400:
+                    logger.error("Gemini HTTP %s (%s): %s", r.status_code, model, r.text[:300])
+                    r.raise_for_status()
 
-            data = r.json()
-            candidates = data.get("candidates") or []
-            if not candidates:
-                raise RuntimeError("Gemini returned no candidates")
-            parts = (candidates[0].get("content") or {}).get("parts") or []
-            text = "".join(part.get("text", "") for part in parts).strip()
-            if not text:
-                raise RuntimeError("Gemini returned empty text")
-            return text
+                data = r.json()
+                candidates = data.get("candidates") or []
+                if not candidates:
+                    raise RuntimeError("Gemini returned no candidates")
+                parts = (candidates[0].get("content") or {}).get("parts") or []
+                text = "".join(part.get("text", "") for part in parts).strip()
+                if not text:
+                    raise RuntimeError("Gemini returned empty text")
+                return text
 
     raise last_exc or RuntimeError("All Gemini models failed")
