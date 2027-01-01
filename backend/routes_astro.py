@@ -234,7 +234,7 @@ def _facts(c, r):
             "yogas": [y["name"] for y in c["analysis"]["yogas"]], "doshas": [d["name"] for d in c["analysis"]["doshas"]], "dasha_current": c["dasha"]["current"]}
 
 
-CHAT_LIMIT = 5
+CHAT_LIMIT = 3
 
 
 class ChatIn(BaseModel):
@@ -412,3 +412,31 @@ async def panchang_today(lat: float = Query(28.6139, ge=-66.5, le=66.5), lon: fl
             _TODAY.clear()
         _TODAY[key] = await run_in_threadpool(work)
     return {**_TODAY[key], "place": place}
+
+async def _call_gemini(system: str, prompt: str, max_tokens: int = 350, json_mode: bool = False) -> str:
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is not set")
+
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+    gen_cfg = {"maxOutputTokens": max_tokens, "temperature": 0.4}
+    if json_mode:
+        gen_cfg["responseMimeType"] = "application/json"
+
+    async with httpx.AsyncClient(timeout=40.0) as client:
+        r = await client.post(
+            url,
+            params={"key": api_key},
+            json={
+                "system_instruction": {"parts": [{"text": system}]},
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": gen_cfg,
+            },
+        )
+        r.raise_for_status()
+        data = r.json()
+
+    parts = data["candidates"][0]["content"]["parts"]
+    return "".join(p.get("text", "") for p in parts).strip()

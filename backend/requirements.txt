@@ -18,3 +18,5 @@ fpdf
 razorpay
 skyfield
 firebase-admin
+
+httpx
