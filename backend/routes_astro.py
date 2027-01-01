@@ -400,9 +400,9 @@ async def _call_gemini(system: str, prompt: str, max_tokens: int = 350, json_mod
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set")
 
-    primary = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+    primary = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite").strip()
     models = []
-    for m in [primary, "gemini-2.0-flash", "gemini-1.5-flash"]:
+    for m in [primary, "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest", "gemini-3.6-flash"]:
         if m and m not in models:
             models.append(m)
 
