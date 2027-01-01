@@ -272,7 +272,7 @@ async def chat_send(kid: str, m: ChatIn, user=Depends(current_user)):
         prompt = ("Calculated chart facts:\n" + json.dumps(_facts(c, r), default=str) + "\nEarlier conversation:\n" + (convo or "none") +
                   f"\nUser question: {m.text}\nAnswer in {lang}, 4-8 sentences, citing the specific placements or dasha you rely on. "
                   "If the question is not about this chart or astrology, politely decline. If time_unknown is true, avoid Lagna/house claims.")
-        text = (await _call_gemini(AI_SYSTEM.replace("Plain English, warm", "Warm, concise"), prompt, max_tokens=300)).strip()
+        text = (await _call_gemini(AI_SYSTEM.replace("Plain English, warm", "Warm, concise"), prompt, max_tokens=650)).strip()
         text = text.strip()[:3000]
         if not text:
             raise ValueError("empty")
